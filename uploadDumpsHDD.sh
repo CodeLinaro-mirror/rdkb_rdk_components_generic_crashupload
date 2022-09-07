@@ -17,7 +17,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 ##########################################################################
-
 . /etc/device.properties
 LOGMAPPER_FILE="/etc/breakpad-logmapper.conf"
 LOG_FILES="/tmp/minidump_log_files.txt"
@@ -141,7 +140,7 @@ create_lock_or_exit()
             exit 0
         fi
             mkdir "${path}.lock.d" || logMessage "Error creating ${path}.lock.d"
-            break;
+	    break;
     done
 }
 
@@ -312,8 +311,7 @@ cleanup()
 
             # delete non-dump files
             deleted_files=`find "$path" -type f ! -name "${DUMPS_EXTN}" -print -exec rm -f {} \;`
-            logMessage "Deleting non-dump files: ${deleted_files}"
-
+            logMessage "Deleting non-dump files : ${deleted_files}"
             deleteAllButTheMostRecentFile "$path"
             if [ "$DUMP_FLAG" = "1" ] ; then
                 deleteAllButTheMostRecentFile "$COREFILES_BACKUP_DIR"
@@ -358,7 +356,7 @@ trap 'sigterm_function' SIGTERM
 if [ "$DUMP_FLAG" = "1" ] ; then
     logMessage "starting coredump processing"
     WORKING_DIR="$CORE_PATH"
-    DUMPS_EXTN="*core.prog*"
+    DUMPS_EXTN="*core.prog*.gz*"
     TARBALLS=*.core.tgz
     #to limit this to only one instance at any time..
     LOCK_DIR_PREFIX="/tmp/.uploadCoredumps"
@@ -366,13 +364,18 @@ if [ "$DUMP_FLAG" = "1" ] ; then
 else
     logMessage "starting minidump processing"
     WORKING_DIR="$MINIDUMPS_PATH"
-    DUMPS_EXTN=*.dmp
+    DUMPS_EXTN=*.dmp*
     TARBALLS=*.dmp.tgz
     VersionFile="version.txt"
     CRASH_PORTAL_PATH="$PERSISTENT_PATH/crashportal_uploads/minidumps/"
     #to limit this to only one instance at any time..
     LOCK_DIR_PREFIX="/tmp/.uploadMinidumps"
     sleep 5
+fi
+
+if [ -z "$WORKING_DIR" ] || [ -z "$(ls -A $WORKING_DIR 2> /dev/null)" ];then
+        logMessage "working dir is empty $WORKING_DIR"
+        exit 0
 fi
 
 if [ "$DEVICE_TYPE" = "broadband" ];then
@@ -388,7 +391,6 @@ fi
 
 DENY_UPLOADS_FILE="/tmp/.deny_dump_uploads_till"
 ON_STARTUP_DUMPS_CLEANED_UP_BASE="/tmp/.on_startup_dumps_cleaned_up"
-
 UseCodebig=0
 CodebigAvailable=0
 if [ -f /usr/bin/GetServiceUrl ]; then
@@ -596,10 +598,17 @@ if [ "$DEVICE_TYPE" = "hybrid" ] || [ "$DEVICE_TYPE" = "mediaclient" ]; then
     if [ $uptime_val -lt $FOUR_EIGHTY_SECS ]; then
         sleep_time=$((FOUR_EIGHTY_SECS - uptime_val))
         logMessage "Deferring reboot for $sleep_time seconds"
-        sleep $sleep_time
+    	while [ $sleep_time -ge "10" ];
+	do
+		if [ -f /tmp/set_crash_reboot_flag ];then
+			logMessage "Process crashed exiting from the Deferring reboot"
+			break
+		fi
+		sleep 10
+		sleep_time=`expr $sleep_time - 10`
+	done
     fi
 fi
-
 # Upon exit, remove locking
 trap finalize EXIT
 
@@ -693,15 +702,17 @@ while [ ! -f /tmp/coredump_mutex_release -a $DUMP_FLAG -eq 1 ]; do
      x=`expr $x + 1`
      if [ $x -eq 7 ];then break; fi
 done
-
-if [ -f /tmp/set_crash_reboot_flag ];then
-      logMessage "Skipping upload, Since Box is Rebooting now"
-      if [ "$IS_T2_ENABLED" == "TRUE" ]; then
-	    t2CountNotify "SYST_INFO_CoreUpldSkipped"
-      fi
-      logMessage "Upload will happen on next reboot"
-      exit 0
-fi
+is_box_rebooting()
+{
+	if [ -f /tmp/set_crash_reboot_flag ];then
+      		logMessage "Skipping upload, Since Box is Rebooting now"
+      		if [ "$IS_T2_ENABLED" == "TRUE" ]; then
+	   		 t2CountNotify "SYST_INFO_CoreUpldSkipped"
+      		fi
+     		logMessage "Upload will happen on next reboot"
+      		exit 0
+	fi
+}
 
 # Get the MAC address of the box
 MAC=`getMacAddressOnly`
@@ -711,7 +722,7 @@ checkMAC
 logMessage "Mac address is $MAC"
 
 count=`find "$WORKING_DIR" -name "$DUMPS_EXTN" | wc -l`
-if [ $count -eq 0 ]; then logMessage "No ${DUMP_NAME} for uploading" ; exit 0; fi
+if [ $count -eq 0 ]; then logMessage "No ${DUMP_NAME} for uploading $$" ; exit 0; fi
 
 cleanup
 
@@ -812,8 +823,11 @@ uploadToS3()
     fi
 
     logMessage "[$0]: S3 Amazon Signing URL: $S3_AMAZON_SIGNING_URL"
-    CurrentVersion=`grep imagename /$VERSION_FILE | cut -d':' -f2`
-
+    CurrentVersion=`tar -zxf $updatedfile version.txt -O | grep "imagename" | cut -d':' -f2`
+    if [ -z "$CurrentVersion" ];then
+          CurrentVersion=`grep imagename /$VERSION_FILE | cut -d':' -f2`
+          logMessage "Sending current image"
+    fi
     logMessage "RFC_EncryptCloudUpload_Enable:$encryptionEnable"
     if [ "$encryptionEnable" == "true" ]; then
         S3_MD5SUM="$(openssl md5 -binary < $updatedfile | openssl enc -base64)"
@@ -1188,8 +1202,14 @@ processDumps()
 
             logMessage "Size of the file: `ls -l $dumpName`"
             if [ "$DUMP_FLAG" == "1" ] ; then
-                nice -n 19 tar -zcvf $tgzFile $dumpName $stbLogFile $ocapLogFile $messagesTxtFile $appStatusLogFile $appLogFile $wpeLogFile $VERSION_FILE $CORE_LOG 2>&1 | logStdout
-                if [ $? -eq 0 ]; then
+	        if [ -f /tmp/set_crash_reboot_flag ];then
+	             logMessage "Compression without nice"
+		     tar -zcvf $tgzFile $dumpName $stbLogFile $ocapLogFile $messagesTxtFile $appStatusLogFile $appLogFile $wpeLogFile $VERSION_FILE $CORE_LOG 2>&1 | logStdout
+		else
+		     logMessage "Compression with nice"
+		     nice -n 19 tar -zcvf $tgzFile $dumpName $stbLogFile $ocapLogFile $messagesTxtFile $appStatusLogFile $appLogFile $wpeLogFile $VERSION_FILE $CORE_LOG 2>&1 | logStdout
+		fi																			                 
+		if [ $? -eq 0 ]; then
                     logMessage "Success Compressing the files, $tgzFile $dumpName $stbLogFile $ocapLogFile $messagesTxtFile $appStatusLogFile $appLogFile $wpeLogFile $VERSION_FILE $CORE_LOG "
                 else
                     logMessage "Compression Failed ."
@@ -1274,7 +1294,7 @@ processDumps()
     if [ "$DUMP_FLAG" != "1" ]; then
         rm -f $LOG_PATH/thread.log
     fi
-
+    is_box_rebooting
     # upload loop
     find -name "$TARBALLS" -type f | while read f;
     do
@@ -1344,12 +1364,18 @@ processDumps()
     done
 }
 
-if [ "$DUMP_FLAG" = "0" ]; then
-    processDumps
+if [ "$DUMP_FLAG" == "0" ]; then
+    for j in 1 2 3; do
+        minidump_files=$(find . -name "$DUMPS_EXTN" | head -n1)
+        if [ -z "$minidump_files" ]; then
+            break
+        fi
+        processDumps
+    done
 else
     for i in 1 2 3; do
-        files=$(find . -name "$DUMPS_EXTN" | head -n1)
-        if [ -z "$files" ]; then
+        coredump_files=$(find . -name "$DUMPS_EXTN" | head -n1)
+        if [ -z "$coredump_files" ]; then
             break
         fi
         processDumps
