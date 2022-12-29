@@ -250,6 +250,11 @@ logMessage()
     echo "[PID:$$ `date -u +%Y/%m/%d-%H:%M:%S`]: $message" >> $CORE_LOG
 }
 
+tlsLog()
+{
+    echo "`/bin/timestamp`: $0: $*" >> $LOG_PATH/tlsError.log
+}
+
 sanitize()
 {
    toClean="$1"
@@ -642,6 +647,15 @@ downloadBlacklist()
         else
             curl --connect-timeout 10 --max-time 30 https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH
         fi
+        TLSRet=$?
+        FQDN=`echo "$s3bucketurl"|awk -F/ '{print $3}'`
+        case $TLSRet in
+         35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
+            tlsLog "CERTERR, S3DnldBlacklist, $TLSRet, $FQDN"
+            t2ValNotify "certerr_split" "S3DnldBlacklist, $TLSRet, $FQDN"
+            ;;
+        esac
+        logMessage "Curl return code : $TLSRet"
     fi
 }
 
@@ -838,6 +852,14 @@ codebigUpload()
     fi
     eval $CURL_CMD > $HTTP_CODE
     TLSRet=$?
+    FQDN=`echo "$serverUrl" |awk -F/ '{print $3}'`
+    case $TLSRet in
+    35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
+        tlsLog "CERTERR, DumpUL, $TLSRet, $FQDN"
+        t2ValNotify "certerr_split" "DumpUL, $TLSRet, $FQDN"
+    ;;
+    esac
+    logMessage "Curl return code : $TLSRet"
 }
 
 saveDump()
@@ -1006,6 +1028,13 @@ uploadToS3()
     fi
     status=`eval $CURL_CMD > $HTTP_CODE`
     local ec=$?
+    FQDN=`echo "$S3_AMAZON_SIGNING_URL" | awk -F/ '{print $3}'`
+    case $ec in
+        35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
+            tlsLog "CERTERR, DumpUL, $ec, $FQDN"
+            t2ValNotify "certerr_split" "DumpUL, $ec, $FQDN"
+            ;;
+    esac
     IFS=$OIFS
     logMessage "[$0]: Execution Status: $ec, HTTP SIGN URL Response: `cat $HTTP_CODE`"
     if [ $ec -eq 0 ]; then
@@ -1054,6 +1083,13 @@ uploadToS3()
             logMessage "URL_CMD: $CURL_REMOVE_CERT_KEYS"
             result= eval $CURL_CMD > $HTTP_CODE
             ec=$?
+            fqdn=`echo "$S3_URL" | awk -F/ '{print $3}'`
+            case $ec in
+                35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
+                  tlsLog "CERTERR, DumpUL, $ec, $fqdn"
+                  t2ValNotify "certerr_split" "DumpUL, $ec, $fqdn"
+                  ;;
+            esac
             rm $signed_url_file
             logMessage "Execution Status:$ec HTTP Response code: `cat $HTTP_CODE` "
         fi
