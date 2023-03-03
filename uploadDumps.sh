@@ -880,7 +880,7 @@ uploadToS3()
     URLENCODE_STRING=""
     local file=$(basename $1)
 
-    count=`find "$WORKING_DIR" -name "$file" | wc -l`
+    local count=`find "$WORKING_DIR" -name "$file" | wc -l`
     if [ $count -eq 0 ]; then logMessage "DEBUG_ERROR:UPLOAD_FAILED:No ${file} for uploading In Dir:${WORKING_DIR}" ; exit 0; fi
 
     logMessage "DEBUG Original File Name : $file"
@@ -913,7 +913,7 @@ uploadToS3()
         logMessage "$DUMP_NAME file: $file not found under $WORKING_DIR folder..!!!"
     fi
     
-    count=`find "$WORKING_DIR" -name "$S3_FILENAME" | wc -l`
+    local count=`find "$WORKING_DIR" -name "$S3_FILENAME" | wc -l`
     if [ $count -eq 0 ]; then logMessage "DEBUG_ERROR:UPLOAD_FAILED:No ${S3_FILENAME} for uploading In Dir:${WORKING_DIR}" ; exit 0; fi
 
     local app=${updatedfile%%.signal*}
