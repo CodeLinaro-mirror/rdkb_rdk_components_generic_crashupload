@@ -79,6 +79,10 @@ else
 	fi
 fi
 
+if [ "$DEVICE_TYPE" != "broadband" ];then
+    CURL_LOG_OPTION="%{remote_ip} %{remote_port}"
+fi
+
 if [ -f /etc/waninfo.sh ]; then
     . /etc/waninfo.sh
     ARM_INTERFACE=$(getWanInterfaceName)
@@ -642,20 +646,36 @@ downloadBlacklist()
 
     if [[ ! -f $BLACKLIST_PATH ]] || [[ $(expr $(date +%s) - $(stat -c %Y $BLACKLIST_PATH)) -ge 86400 ]]; then
         logMessage "Downloading blacklisted signature list from http://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt."
-        if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-            curl --cert-status --connect-timeout 10 --max-time 30 https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH
+        if [ "$DEVICE_TYPE" = "broadband" ]; then
+            if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
+                curl --cert-status --connect-timeout 10 --max-time 30 https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH
+            else
+                curl --connect-timeout 10 --max-time 30 https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH
+            fi
+            TLSRet=$?
+            FQDN=`echo "$s3bucketurl"|awk -F/ '{print $3}'`
+            logMessage "Curl return code : $TLSRet"
         else
-            curl --connect-timeout 10 --max-time 30 https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH
+            if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
+                curl --cert-status --connect-timeout 10 --max-time 30 -w '%{http_code} %{remote_ip} %{remote_port}' https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH > $HTTP_CODE
+            else
+                curl --connect-timeout 10 --max-time 30 -w '%{http_code} %{remote_ip} %{remote_port}' https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH > $HTTP_CODE
+            fi
+            TLSRet=$?
+            FQDN=`echo "$s3bucketurl"|awk -F/ '{print $3}'`
+            http_code=$(awk '{print $1}' $HTTP_CODE)
+            server_ip=$(awk '{print $2}' $HTTP_CODE)
+            port_num=$(awk '{print $3}' $HTTP_CODE)
+            logMessage "Curl Connected to $FQDN ($server_ip) port $port_num"
+            logMessage "Curl return code : $TLSRet, http code: $http_code"
         fi
-        TLSRet=$?
-        FQDN=`echo "$s3bucketurl"|awk -F/ '{print $3}'`
+
         case $TLSRet in
          35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
             tlsLog "CERTERR, S3DnldBlacklist, $TLSRet, $FQDN"
             t2ValNotify "certerr_split" "S3DnldBlacklist, $TLSRet, $FQDN"
             ;;
         esac
-        logMessage "Curl return code : $TLSRet"
     fi
 }
 
@@ -844,22 +864,32 @@ codebigUpload()
     serverUrl=`echo $CB_CLOUD_URL | sed -e 's|&oauth_consumer_key.*||g' -e 's|file=.*&filename|filename|g' -e 's|%2F|/|g'`
 
     if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-        CURL_CMD="curl -v $TLS $INTERFACE_OPTION -w '%{http_code}\n' -d \"file=$coreFile\" -H '$authorizationHeader'  \"$serverUrl&user=ccpstbscp\" --cert-status --connect-timeout $CURL_UPLOAD_TIMEOUT"
-        logMessage "Upload string: curl -v $TLS $INTERFACE_OPTION -w '%{http_code}\n' -d \"file=$coreFile\" -H <Hidden authorization-header> \"$serverUrl&user=ccpstbscp\" --cert-status --connect-timeout $CURL_UPLOAD_TIMEOUT"
+        CURL_CMD="curl -v $TLS $INTERFACE_OPTION -w '%{http_code} ${CURL_LOG_OPTION}\n' -d \"file=$coreFile\" -H '$authorizationHeader'  \"$serverUrl&user=ccpstbscp\" --cert-status --connect-timeout $CURL_UPLOAD_TIMEOUT"
+        logMessage "Upload string: curl -v $TLS $INTERFACE_OPTION -w '%{http_code} ${CURL_LOG_OPTION}\n' -d \"file=$coreFile\" -H <Hidden authorization-header> \"$serverUrl&user=ccpstbscp\" --cert-status --connect-timeout $CURL_UPLOAD_TIMEOUT"
     else
-        CURL_CMD="curl -v $TLS $INTERFACE_OPTION -w '%{http_code}\n' -d \"file=$coreFile\" -H '$authorizationHeader'  \"$serverUrl&user=ccpstbscp\" --connect-timeout $CURL_UPLOAD_TIMEOUT"
-        logMessage "Upload string: curl -v $TLS $INTERFACE_OPTION -w '%{http_code}\n' -d \"file=$coreFile\" -H <Hidden authorization-header> \"$serverUrl&user=ccpstbscp\" --connect-timeout $CURL_UPLOAD_TIMEOUT"
+        CURL_CMD="curl -v $TLS $INTERFACE_OPTION -w '%{http_code} ${CURL_LOG_OPTION}\n' -d \"file=$coreFile\" -H '$authorizationHeader'  \"$serverUrl&user=ccpstbscp\" --connect-timeout $CURL_UPLOAD_TIMEOUT"
+        logMessage "Upload string: curl -v $TLS $INTERFACE_OPTION -w '%{http_code} ${CURL_LOG_OPTION}\n' -d \"file=$coreFile\" -H <Hidden authorization-header> \"$serverUrl&user=ccpstbscp\" --connect-timeout $CURL_UPLOAD_TIMEOUT"
     fi
     eval $CURL_CMD > $HTTP_CODE
     TLSRet=$?
     FQDN=`echo "$serverUrl" |awk -F/ '{print $3}'`
+
+    if [ "$DEVICE_TYPE" != "broadband" ]; then
+        http_code=$(awk '{print $1}' $HTTP_CODE)
+        server_ip=$(awk '{print $2}' $HTTP_CODE)
+        port_num=$(awk '{print $3}' $HTTP_CODE)
+        logMessage "Curl Connected to $FQDN ($server_ip) port $port_num"
+        logMessage "Curl return code : $TLSRet, http code: $http_code"
+    else
+        logMessage "Curl return code : $TLSRet"
+    fi
+
     case $TLSRet in
     35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
         tlsLog "CERTERR, DumpUL, $TLSRet, $FQDN"
         t2ValNotify "certerr_split" "DumpUL, $TLSRet, $FQDN"
     ;;
     esac
-    logMessage "Curl return code : $TLSRet"
 }
 
 saveDump()
@@ -997,7 +1027,7 @@ uploadToS3()
     signed_url_file="/tmp/signed_url_$$"
     if [ ! -z "$IF_OPTION" ]; then
         if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-            CURL_CMD="curl $CERT -s $TLS --interface $IF_OPTION --cert-status -o $signed_url_file -w \"%{http_code}\" --data-urlencode "filename=\"$updatedfile\""\
+            CURL_CMD="curl $CERT -s $TLS --interface $IF_OPTION --cert-status -o $signed_url_file -w \"%{http_code} ${CURL_LOG_OPTION}\" --data-urlencode "filename=\"$updatedfile\""\
                                              --data-urlencode "firmwareVersion=$CurrentVersion"\
                                              --data-urlencode "env=$BUILD_TYPE"\
                                              --data-urlencode "model=$modNum"\
@@ -1005,7 +1035,7 @@ uploadToS3()
                                              $URLENCODE_STRING\
                                              "$S3_AMAZON_SIGNING_URL""
         else
-            CURL_CMD="curl $CERT -s $TLS --interface $IF_OPTION -o $signed_url_file -w \"%{http_code}\" --data-urlencode "filename=\"$updatedfile\""\
+            CURL_CMD="curl $CERT -s $TLS --interface $IF_OPTION -o $signed_url_file -w \"%{http_code} ${CURL_LOG_OPTION}\" --data-urlencode "filename=\"$updatedfile\""\
                                              --data-urlencode "firmwareVersion=$CurrentVersion"\
                                              --data-urlencode "env=$BUILD_TYPE"\
                                              --data-urlencode "model=$modNum"\
@@ -1014,7 +1044,7 @@ uploadToS3()
                                              "$S3_AMAZON_SIGNING_URL""
         fi
     else
-       CURL_CMD="curl $CERT -s $TLS -o $signed_url_file -w \"%{http_code}\" --data-urlencode "filename=\"$updatedfile\""\
+       CURL_CMD="curl $CERT -s $TLS -o $signed_url_file -w \"%{http_code} ${CURL_LOG_OPTION}\" --data-urlencode "filename=\"$updatedfile\""\
                 --data-urlencode "firmwareVersion=$CurrentVersion"\
                 --data-urlencode "env=$BUILD_TYPE"\
                 --data-urlencode "model=$modNum"\
@@ -1029,6 +1059,17 @@ uploadToS3()
     status=`eval $CURL_CMD > $HTTP_CODE`
     local ec=$?
     FQDN=`echo "$S3_AMAZON_SIGNING_URL" | awk -F/ '{print $3}'`
+
+    if [ "$DEVICE_TYPE" != "broadband" ]; then
+        http_code=$(awk '{print $1}' $HTTP_CODE)
+        server_ip=$(awk '{print $2}' $HTTP_CODE)
+        port_num=$(awk '{print $3}' $HTTP_CODE)
+        logMessage "Curl Connected to $FQDN ($server_ip) port $port_num"
+        logMessage "[$0]: Curl return code : $ec, HTTP SIGN URL Response: $http_code"
+    else
+        logMessage "[$0]: Execution Status: $ec, HTTP SIGN URL Response: `cat $HTTP_CODE`"
+    fi
+
     case $ec in
         35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
             tlsLog "CERTERR, DumpUL, $ec, $FQDN"
@@ -1036,7 +1077,6 @@ uploadToS3()
             ;;
     esac
     IFS=$OIFS
-    logMessage "[$0]: Execution Status: $ec, HTTP SIGN URL Response: `cat $HTTP_CODE`"
     if [ $ec -eq 0 ]; then
         if [ -z "$1" ]; then
             ec=1
@@ -1073,7 +1113,7 @@ uploadToS3()
                     fi
                 fi
             else
-                CURL_CMD="curl $CERT -v -fgL $TLS -T \"$updatedfile\" -w \"%{http_code}\" $S3_URL"
+                CURL_CMD="curl $CERT -v -fgL $TLS -T \"$updatedfile\" -w \"%{http_code} ${CURL_LOG_OPTION}\" $S3_URL"
                 if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
                     CURL_CMD=$CURL_CMD --cert-status
                 fi
@@ -1084,6 +1124,17 @@ uploadToS3()
             result= eval $CURL_CMD > $HTTP_CODE
             ec=$?
             fqdn=`echo "$S3_URL" | awk -F/ '{print $3}'`
+
+            if [ "$DEVICE_TYPE" != "broadband" ]; then
+                http_code=$(awk '{print $1}' $HTTP_CODE)
+                server_ip=$(awk '{print $2}' $HTTP_CODE)
+                port_num=$(awk '{print $3}' $HTTP_CODE)
+                logMessage "Curl Connected to $fqdn ($server_ip) port $port_num"
+                logMessage "Curl return code: $ec HTTP Response code: $http_code"
+            else
+                logMessage "Execution Status:$ec HTTP Response code: `cat $HTTP_CODE` "
+            fi
+
             case $ec in
                 35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
                   tlsLog "CERTERR, DumpUL, $ec, $fqdn"
@@ -1091,7 +1142,6 @@ uploadToS3()
                   ;;
             esac
             rm $signed_url_file
-            logMessage "Execution Status:$ec HTTP Response code: `cat $HTTP_CODE` "
         fi
     fi
     if [ $ec -ne 0 ]; then
