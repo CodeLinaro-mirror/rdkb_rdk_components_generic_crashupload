@@ -959,14 +959,14 @@ uploadToS3()
         URLENCODE_STRING="--data-urlencode \"md5=$S3_MD5SUM\""
     fi
     mTlsCrashdumpUpload="false"
-    bootstrapSsrUrl=""
+    crashportalEndpointUrl=""
     if [ "$DEVICE_TYPE" = "hybrid" ] || [ "$DEVICE_TYPE" = "mediaclient" ]; then
        mTlsCrashdumpUpload=$(tr181Set Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.MTLS.mTlsCrashdumpUpload.Enable 2>&1 > /dev/null)
-       bootstrapSsrUrl=$(tr181Set Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Bootstrap.SsrUrl 2>&1 > /dev/null)
+       crashportalEndpointUrl=$(tr181Set Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.CrashportalEndpoint.URL 2>&1 > /dev/null)
        logMessage "mTlsCrashdumpUpload:$mTlsCrashdumpUpload"
     fi
-    if [ "$bootstrapSsrUrl" ]; then
-       S3_AMAZON_SIGNING_URL="$bootstrapSsrUrl/cgi-bin/upload_dump.cgi"
+    if [ "$crashportalEndpointUrl" ]; then
+       S3_AMAZON_SIGNING_URL="$crashportalEndpointUrl"
        logMessage "Overriding the S3 Amazon SIgning URL: $S3_AMAZON_SIGNING_URL"
     fi
     if [ "$DEVICE_TYPE" = "broadband" ]; then
