@@ -1337,9 +1337,13 @@ get_crashed_log_file()
     file="$1"
     pname=`echo ${file} | rev | cut -d"_" -f2- | rev`
     pname=${pname#"./"} #Remove ./ from the dump name
+    appname=`echo ${file} | cut -d "_" -f 2 | cut -d "-" -f 1`
     logMessage "Process crashed = $pname"
     log_files=`awk -v proc="$pname" -F= '$1 ~ proc {print $2}' $LOGMAPPER_FILE`
     logMessage "Crashed process log file(s): $log_files"
+    if [ ! -z "$appname" ];then
+        logMessage "Appname, Process_Crashed = $appname, $pname"
+    fi
     for i in $(echo $log_files | sed -n 1'p' | tr ',' '\n'); do
         echo "$LOG_PATH/$i" >> $LOG_FILES
     done
