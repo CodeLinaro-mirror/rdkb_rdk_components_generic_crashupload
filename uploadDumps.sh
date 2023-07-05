@@ -39,6 +39,16 @@ else
      echo "Missing generic configuration file: /etc/include.properties..!"
 fi
 
+if [ "$DEVICE_TYPE" = "broadband" ] ; then
+    if [ -f $RDK_PATH/exec_curl_mtls.sh ]; then
+        source $RDK_PATH/exec_curl_mtls.sh
+    fi
+else
+    if [ -f $RDK_PATH/mtlsUtils.sh ]; then
+        . $RDK_PATH/mtlsUtils.sh
+    fi
+fi
+
 if [ -f /lib/rdk/getpartnerid.sh ]; then
     source /lib/rdk/getpartnerid.sh
     partnerId="$(getPartnerId)"
@@ -46,10 +56,6 @@ fi
 
 if [ -f $RDK_PATH/utils.sh ];then
      . $RDK_PATH/utils.sh
-fi
-
-if [ -f $RDK_PATH/mtlsUtils.sh ]; then
-     . $RDK_PATH/mtlsUtils.sh
 fi
 
 if [ -f /lib/rdk/uploadDumpsUtils.sh ];then
@@ -1027,7 +1033,7 @@ uploadToS3()
     signed_url_file="/tmp/signed_url_$$"
     if [ ! -z "$IF_OPTION" ]; then
         if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-            CURL_CMD="curl $CERT -s $TLS --interface $IF_OPTION --cert-status -o $signed_url_file -w \"%{http_code} ${CURL_LOG_OPTION}\" --data-urlencode "filename=\"$updatedfile\""\
+            CURL_ARGS="-s $TLS --interface $IF_OPTION --cert-status -o $signed_url_file -w \"%{http_code} ${CURL_LOG_OPTION}\" --data-urlencode "filename=\"$updatedfile\""\
                                              --data-urlencode "firmwareVersion=$CurrentVersion"\
                                              --data-urlencode "env=$BUILD_TYPE"\
                                              --data-urlencode "model=$modNum"\
@@ -1035,7 +1041,7 @@ uploadToS3()
                                              $URLENCODE_STRING\
                                              "$S3_AMAZON_SIGNING_URL""
         else
-            CURL_CMD="curl $CERT -s $TLS --interface $IF_OPTION -o $signed_url_file -w \"%{http_code} ${CURL_LOG_OPTION}\" --data-urlencode "filename=\"$updatedfile\""\
+            CURL_ARGS="-s $TLS --interface $IF_OPTION -o $signed_url_file -w \"%{http_code} ${CURL_LOG_OPTION}\" --data-urlencode "filename=\"$updatedfile\""\
                                              --data-urlencode "firmwareVersion=$CurrentVersion"\
                                              --data-urlencode "env=$BUILD_TYPE"\
                                              --data-urlencode "model=$modNum"\
@@ -1044,7 +1050,7 @@ uploadToS3()
                                              "$S3_AMAZON_SIGNING_URL""
         fi
     else
-       CURL_CMD="curl $CERT -s $TLS -o $signed_url_file -w \"%{http_code} ${CURL_LOG_OPTION}\" --data-urlencode "filename=\"$updatedfile\""\
+       CURL_ARGS="-s $TLS -o $signed_url_file -w \"%{http_code} ${CURL_LOG_OPTION}\" --data-urlencode "filename=\"$updatedfile\""\
                 --data-urlencode "firmwareVersion=$CurrentVersion"\
                 --data-urlencode "env=$BUILD_TYPE"\
                 --data-urlencode "model=$modNum"\
@@ -1053,11 +1059,16 @@ uploadToS3()
                 "$S3_AMAZON_SIGNING_URL""
 
         if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-            CURL_CMD="$CURL_CMD --cert-status"
+            CURL_ARGS="$CURL_ARGS --cert-status"
         fi
     fi
-    status=`eval $CURL_CMD > $HTTP_CODE`
-    local ec=$?
+    if [ "$mTlsCrashdumpUpload" == "true" ] && [ "$DEVICE_TYPE" = "broadband" ] ; then
+        local ec=` exec_curl_mtls "$CURL_ARGS"`
+    else
+        CURL_CMD="curl $CERT $CURL_ARGS"
+        status=` eval $CURL_CMD > $HTTP_CODE`
+        local ec=$?
+    fi
     FQDN=`echo "$S3_AMAZON_SIGNING_URL" | awk -F/ '{print $3}'`
 
     if [ "$DEVICE_TYPE" != "broadband" ]; then
@@ -1067,7 +1078,8 @@ uploadToS3()
         logMessage "Curl Connected to $FQDN ($server_ip) port $port_num"
         logMessage "[$0]: Curl return code : $ec, HTTP SIGN URL Response: $http_code"
     else
-        logMessage "[$0]: Execution Status: $ec, HTTP SIGN URL Response: `cat $HTTP_CODE`"
+        http_code=$(awk '{print $1}' $HTTP_CODE)
+        logMessage "[$0]: Execution Status: $ec, HTTP SIGN URL Response: $http_code"
     fi
 
     case $ec in
@@ -1101,28 +1113,33 @@ uploadToS3()
                 core_output=`get_core_value`
                 if [ "$core_output" = "ARM" ];then
                     if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-                        CURL_CMD="curl $CERT -v -fgL --tlsv1.2 --cert-status --interface $ARM_INTERFACE -T \"$updatedfile\" -w \"%{http_code}\" $S3_URL"
+                        CURL_ARGS="-v -fgL --tlsv1.2 --cert-status --interface $ARM_INTERFACE -T \"$updatedfile\" -w \"%{http_code}\" $S3_URL"
                     else
-                        CURL_CMD="curl $CERT -v -fgL --tlsv1.2 --interface $ARM_INTERFACE -T \"$updatedfile\" -w \"%{http_code}\" $S3_URL"
+                        CURL_ARGS="-v -fgL --tlsv1.2 --interface $ARM_INTERFACE -T \"$updatedfile\" -w \"%{http_code}\" $S3_URL"
                     fi
                 else
                     if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-                        CURL_CMD="curl $CERT -v -fgL --tlsv1.2 --cert-status -T \"$updatedfile\" -w \"%{http_code}\" $S3_URL"
+                        CURL_ARGS="-v -fgL --tlsv1.2 --cert-status -T \"$updatedfile\" -w \"%{http_code}\" $S3_URL"
                     else
-                        CURL_CMD="curl $CERT -v -fgL --tlsv1.2 -T \"$updatedfile\" -w \"%{http_code}\" $S3_URL"
+                        CURL_ARGS="-v -fgL --tlsv1.2 -T \"$updatedfile\" -w \"%{http_code}\" $S3_URL"
                     fi
                 fi
             else
-                CURL_CMD="curl $CERT -v -fgL $TLS -T \"$updatedfile\" -w \"%{http_code} ${CURL_LOG_OPTION}\" $S3_URL"
+                CURL_ARGS="-v -fgL $TLS -T \"$updatedfile\" -w \"%{http_code} ${CURL_LOG_OPTION}\" $S3_URL"
                 if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-                    CURL_CMD=$CURL_CMD --cert-status
+                    CURL_ARGS=$CURL_ARGS --cert-status
                 fi
             fi
-            CURL_REMOVE_HEADER=`echo $CURL_CMD | sed "s/AWSAccessKeyId=.*Signature=.*&//g;s/-H .*https/https/g"`
-            CURL_REMOVE_CERT_KEYS=`echo $CURL_REMOVE_HEADER |sed 's/devicecert_1.*-v/devicecert_1.pk12<masked> -v/' |sed 's/staticXpkiCrt.*-v/staticXpkiCrt.pk12<masked> -v/'`
-            logMessage "URL_CMD: $CURL_REMOVE_CERT_KEYS"
-            result= eval $CURL_CMD > $HTTP_CODE
-            ec=$?
+            if [ "$mTlsCrashdumpUpload" == "true" ] && [ "$DEVICE_TYPE" = "broadband" ] ; then
+                ec=` exec_curl_mtls "$CURL_ARGS"`
+            else
+                CURL_CMD="curl $CERT $CURL_ARGS"
+                CURL_REMOVE_HEADER=`echo $CURL_CMD | sed "s/AWSAccessKeyId=.*Signature=.*&//g;s/-H .*https/https/g"`
+                CURL_REMOVE_CERT_KEYS=`echo $CURL_REMOVE_HEADER |sed 's/devicecert_1.*-v/devicecert_1.pk12<masked> -v/' |sed 's/staticXpkiCrt.*-v/staticXpkiCrt.pk12<masked> -v/'`
+                logMessage "URL_CMD: $CURL_REMOVE_CERT_KEYS"
+                result=` eval $CURL_CMD > $HTTP_CODE`
+                ec=$?
+            fi
             fqdn=`echo "$S3_URL" | awk -F/ '{print $3}'`
 
             if [ "$DEVICE_TYPE" != "broadband" ]; then
@@ -1132,7 +1149,8 @@ uploadToS3()
                 logMessage "Curl Connected to $fqdn ($server_ip) port $port_num"
                 logMessage "Curl return code: $ec HTTP Response code: $http_code"
             else
-                logMessage "Execution Status:$ec HTTP Response code: `cat $HTTP_CODE` "
+                http_code=$(awk '{print $1}' $HTTP_CODE)
+                logMessage "Execution Status:$ec HTTP Response code: $http_code "
             fi
 
             case $ec in
