@@ -18,6 +18,38 @@
 # limitations under the License.
 ##########################################################################
 . /etc/device.properties
+
+if [ -f $RDK_PATH/getSecureDumpStatus.sh ];then
+. $RDK_PATH/getSecureDumpStatus.sh
+fi
+
+UPLOAD_FLAG=$3
+
+if [ "x$UPLOAD_FLAG" = "xsecure" ];then
+       MINIDUMPS_PATH="/opt/secure/minidumps"
+       CORE_PATH="/opt/secure/corefiles"
+else
+       MINIDUMPS_PATH="/opt/minidumps"
+       CORE_PATH="/var/lib/systemd/coredump"
+fi
+
+if [ -f /etc/os-release ]; then
+    export HOME=/home/root/
+    CORE_PATH=$CORE_PATH
+    RECEIVER="/home/root/Receiver"
+else
+    export HOME=/
+    RECEIVER="/mnt/nfs/env/Receiver"
+fi
+
+if [[ ! -f $CORE_LOG ]]; then
+    touch $CORE_LOG
+    chmod a+w $CORE_LOG
+fi
+
+#Check for minidump and coredump files
+if [ ! -e $MINIDUMPS_PATH/*.dmp* -a ! -e $CORE_PATH/*_core*.* -a ! -e $CORE_PATH/*.dmp ]; then exit 0; fi
+
 LOGMAPPER_FILE="/etc/breakpad-logmapper.conf"
 LOG_FILES="/tmp/minidump_log_files.txt"
 if [ -f /lib/rdk/t2Shared_api.sh ]; then
@@ -35,9 +67,6 @@ set -o pipefail
 . /etc/device.properties
 . $RDK_PATH/utils.sh
 . $RDK_PATH/commonUtils.sh
-if [ -f $RDK_PATH/getSecureDumpStatus.sh ];then
-. $RDK_PATH/getSecureDumpStatus.sh
-fi
 
 # Override Options for testing non PROD builds
 if [ "$DEVICE_TYPE" = "broadband" ];then
@@ -73,32 +102,8 @@ if [ -f /etc/os-release ] || [ "$DEVICE_TYPE" = "broadband" ];then
     TLS="--tlsv1.2"
 fi
 
-UPLOAD_FLAG=$3
-
-if [ "x$UPLOAD_FLAG" = "xsecure" ];then
-       MINIDUMPS_PATH="/opt/secure/minidumps"
-       CORE_PATH="/opt/secure/corefiles"
-else
-       MINIDUMPS_PATH="/opt/minidumps"
-       CORE_PATH="/var/lib/systemd/coredump"
-fi
-
 if [ -f $RDK_PATH/mtlsUtils.sh ]; then
      . $RDK_PATH/mtlsUtils.sh
-fi
-
-if [ -f /etc/os-release ]; then
-    export HOME=/home/root/
-    CORE_PATH=$CORE_PATH
-    RECEIVER="/home/root/Receiver"
-else
-    export HOME=/
-    RECEIVER="/mnt/nfs/env/Receiver"
-fi
-
-if [[ ! -f $CORE_LOG ]]; then
-    touch $CORE_LOG
-    chmod a+w $CORE_LOG
 fi
 
 if [ "$DEVICE_TYPE" != "broadband" ]; then

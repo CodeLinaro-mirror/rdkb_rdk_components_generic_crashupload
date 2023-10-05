@@ -43,6 +43,48 @@ if [ -f $RDK_PATH/exec_curl_mtls.sh ]; then
      source $RDK_PATH/exec_curl_mtls.sh
 fi
 
+if [ -f /lib/rdk/getSecureDumpStatus.sh ];then
+. /lib/rdk/getSecureDumpStatus.sh
+fi
+
+UPLOAD_FLAG=$3
+if [ -f /etc/os-release ]; then
+        CORE_PATH=$CORE_PATH
+fi
+
+if [ "x$UPLOAD_FLAG" = "xsecure" ];then
+        CORE_PATH="/opt/secure/corefiles"
+        MINIDUMPS_PATH="/opt/secure/minidumps"
+else
+        CORE_PATH="/var/lib/systemd/coredump"
+        MINIDUMPS_PATH="/opt/minidumps"
+fi
+
+if [ "$DEVICE_TYPE" = "broadband" ];then
+        CORE_PATH="/minidumps"
+        LOG_PATH="/rdklogs/logs"
+        if [ ! -d $LOG_PATH ];then mkdir -p $LOG_PATH; fi
+        if [ "$MULTI_CORE" = "yes" ] ;then
+             COMM_INTERFACE=`get_interface_value`
+        else
+             COMM_INTERFACE=$INTERFACE
+        fi
+fi
+
+# Log file setup
+CORE_LOG="$LOG_PATH/core_log.txt"
+if [[ ! -f $CORE_LOG ]]; then
+    touch $CORE_LOG
+    chmod a+w $CORE_LOG
+fi
+
+#Check for coredump and minidump files
+if [ "$DEVICE_TYPE" = "broadband" ];then
+    if [ ! -e $CORE_PATH/*.dmp ]; then exit 0; fi
+else
+    if [ ! -e $MINIDUMPS_PATH/*.dmp* -a ! -e $CORE_PATH/*_core*.* ]; then exit 0; fi
+fi
+
 if [ -f /lib/rdk/getpartnerid.sh ]; then
     source /lib/rdk/getpartnerid.sh
     partnerId="$(getPartnerId)"
@@ -62,10 +104,6 @@ fi
 
 if [ "$DEVICE_TYPE" != "mediaclient" ] && [ -f $RDK_PATH/commonUtils.sh ]; then
      . $RDK_PATH/commonUtils.sh
-fi
-
-if [ -f /lib/rdk/getSecureDumpStatus.sh ];then
-. /lib/rdk/getSecureDumpStatus.sh
 fi
 
 # Override Options for testing non PROD builds
@@ -110,37 +148,6 @@ TLS=""
 # force tls1.2 for yocto video devices and all braodband devices
 if [ -f /etc/os-release ] || [ "$DEVICE_TYPE" = "broadband" ];then
     TLS="--tlsv1.2"
-fi
-
-UPLOAD_FLAG=$3
-if [ -f /etc/os-release ]; then
-	CORE_PATH=$CORE_PATH
-fi
-
-if [ "x$UPLOAD_FLAG" = "xsecure" ];then
-        CORE_PATH="/opt/secure/corefiles"
-        MINIDUMPS_PATH="/opt/secure/minidumps"
-else
-        CORE_PATH="/var/lib/systemd/coredump"
-	MINIDUMPS_PATH="/opt/minidumps"
-fi
-
-if [ "$DEVICE_TYPE" = "broadband" ];then
-        CORE_PATH="/minidumps"
-        LOG_PATH="/rdklogs/logs"
-        if [ ! -d $LOG_PATH ];then mkdir -p $LOG_PATH; fi
-        if [ "$MULTI_CORE" = "yes" ] ;then
-             COMM_INTERFACE=`get_interface_value`
-        else
-             COMM_INTERFACE=$INTERFACE
-        fi
-fi
-
-# Log file setup
-CORE_LOG="$LOG_PATH/core_log.txt"
-if [[ ! -f $CORE_LOG ]]; then
-    touch $CORE_LOG
-    chmod a+w $CORE_LOG
 fi
 
 EnableOCSPStapling="/tmp/.EnableOCSPStapling"
