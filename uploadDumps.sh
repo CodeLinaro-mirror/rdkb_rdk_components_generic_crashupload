@@ -47,6 +47,10 @@ if [ -f /lib/rdk/getSecureDumpStatus.sh ];then
 . /lib/rdk/getSecureDumpStatus.sh
 fi
 
+if [ -f /lib/rdk/uploadDumpsUtils.sh ];then
+     . /lib/rdk/uploadDumpsUtils.sh
+fi
+
 UPLOAD_FLAG=$3
 if [ -f /etc/os-release ]; then
         CORE_PATH=$CORE_PATH
@@ -92,10 +96,6 @@ fi
 
 if [ -f $RDK_PATH/utils.sh ];then
      . $RDK_PATH/utils.sh
-fi
-
-if [ -f /lib/rdk/uploadDumpsUtils.sh ];then
-     . /lib/rdk/uploadDumpsUtils.sh
 fi
 
 if [ -f /lib/rdk/uploadDumpsUtilsDevice.sh ];then
