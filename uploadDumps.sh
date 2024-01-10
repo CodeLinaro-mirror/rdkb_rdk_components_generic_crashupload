@@ -39,14 +39,8 @@ else
      echo "Missing generic configuration file: /etc/include.properties..!"
 fi
 
-if [ "$DEVICE_TYPE" = "broadband" ] ; then
-    if [ -f $RDK_PATH/exec_curl_mtls.sh ]; then
-        source $RDK_PATH/exec_curl_mtls.sh
-    fi
-else
-    if [ -f $RDK_PATH/mtlsUtils.sh ]; then
-        . $RDK_PATH/mtlsUtils.sh
-    fi
+if [ -f $RDK_PATH/exec_curl_mtls.sh ]; then
+     source $RDK_PATH/exec_curl_mtls.sh
 fi
 
 if [ -f /lib/rdk/getpartnerid.sh ]; then
@@ -1062,8 +1056,12 @@ uploadToS3()
             CURL_ARGS="$CURL_ARGS --cert-status"
         fi
     fi
-    if [ "$mTlsCrashdumpUpload" == "true" ] && [ "$DEVICE_TYPE" = "broadband" ] ; then
-        local ec=` exec_curl_mtls "$CURL_ARGS"`
+    if [ "$mTlsCrashdumpUpload" == "true" ]; then
+	if [ "$DEVICE_TYPE" = "broadband" ]; then
+              local ec=` exec_curl_mtls "$CURL_ARGS"`
+	elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
+              ec=` exec_curl_mtls "$CURL_ARGS" "logMessage"`
+	fi
     else
         CURL_CMD="curl $CERT $CURL_ARGS"
         status=` eval $CURL_CMD > $HTTP_CODE`
@@ -1130,8 +1128,12 @@ uploadToS3()
                     CURL_ARGS=$CURL_ARGS --cert-status
                 fi
             fi
-            if [ "$mTlsCrashdumpUpload" == "true" ] && [ "$DEVICE_TYPE" = "broadband" ] ; then
-                ec=` exec_curl_mtls "$CURL_ARGS"`
+            if [ "$mTlsCrashdumpUpload" == "true" ]; then
+		if [ "$DEVICE_TYPE" = "broadband" ]; then
+                      ec=` exec_curl_mtls "$CURL_ARGS"`
+		elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
+		       ec=` exec_curl_mtls "$CURL_ARGS" "logMessage"`
+		fi
             else
                 CURL_CMD="curl $CERT $CURL_ARGS"
                 CURL_REMOVE_HEADER=`echo $CURL_CMD | sed "s/AWSAccessKeyId=.*Signature=.*&//g;s/-H .*https/https/g"`
