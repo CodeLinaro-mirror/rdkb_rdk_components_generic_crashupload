@@ -1063,9 +1063,10 @@ uploadToS3()
             CURL_ARGS="$CURL_ARGS --cert-status"
         fi
     fi
+    FQDN=`echo "$S3_AMAZON_SIGNING_URL" | awk -F/ '{print $3}'`
     if [ "$mTlsCrashdumpUpload" == "true" ]; then
 	if [ "$DEVICE_TYPE" = "broadband" ]; then
-              local ec=` exec_curl_mtls "$CURL_ARGS"`
+              local ec=` exec_curl_mtls "$CURL_ARGS" "DumpUL" "$FQDN"`
 	elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
               ec=` exec_curl_mtls "$CURL_ARGS" "logMessage"`
 	fi
@@ -1074,7 +1075,6 @@ uploadToS3()
         status=` eval $CURL_CMD > $HTTP_CODE`
         local ec=$?
     fi
-    FQDN=`echo "$S3_AMAZON_SIGNING_URL" | awk -F/ '{print $3}'`
 
     if [ "$DEVICE_TYPE" != "broadband" ]; then
         http_code=$(awk '{print $1}' $HTTP_CODE)
@@ -1089,8 +1089,10 @@ uploadToS3()
 
     case $ec in
         35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
-            tlsLog "CERTERR, DumpUL, $ec, $FQDN"
-            t2ValNotify "certerr_split" "DumpUL, $ec, $FQDN"
+            if [ "$DEVICE_TYPE" != "broadband" ]; then
+                tlsLog "CERTERR, DumpUL, $ec, $FQDN"
+                t2ValNotify "certerr_split" "DumpUL, $ec, $FQDN"
+            fi
             ;;
     esac
     IFS=$OIFS
@@ -1135,9 +1137,10 @@ uploadToS3()
                     CURL_ARGS=$CURL_ARGS --cert-status
                 fi
             fi
+	    fqdn=`echo "$S3_URL" | awk -F/ '{print $3}'`
             if [ "$mTlsCrashdumpUpload" == "true" ]; then
 		if [ "$DEVICE_TYPE" = "broadband" ]; then
-                      ec=` exec_curl_mtls "$CURL_ARGS"`
+                      ec=` exec_curl_mtls "$CURL_ARGS" "DumpUL" "$fqdn"`
 		elif [ "$DEVICE_TYPE" = "mediaclient" ]; then
 		       ec=` exec_curl_mtls "$CURL_ARGS" "logMessage"`
 		fi
@@ -1149,7 +1152,6 @@ uploadToS3()
                 result=` eval $CURL_CMD > $HTTP_CODE`
                 ec=$?
             fi
-            fqdn=`echo "$S3_URL" | awk -F/ '{print $3}'`
 
             if [ "$DEVICE_TYPE" != "broadband" ]; then
                 http_code=$(awk '{print $1}' $HTTP_CODE)
@@ -1164,8 +1166,10 @@ uploadToS3()
 
             case $ec in
                 35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
-                  tlsLog "CERTERR, DumpUL, $ec, $fqdn"
-                  t2ValNotify "certerr_split" "DumpUL, $ec, $fqdn"
+                  if [ "$DEVICE_TYPE" != "broadband" ]; then
+                      tlsLog "CERTERR, DumpUL, $ec, $fqdn"
+                      t2ValNotify "certerr_split" "DumpUL, $ec, $fqdn"
+                  fi
                   ;;
             esac
             rm $signed_url_file
