@@ -198,7 +198,7 @@ fi
 logMessage()
 {
     message="$1"
-    echo "[PID:$$ `date -u +%Y/%m/%d-%H:%M:%S`]: $message" >> $CORE_LOG
+    echo "`/bin/timestamp` [PID:$$]: $message" >> $CORE_LOG
 }
 
 tlsLog()
