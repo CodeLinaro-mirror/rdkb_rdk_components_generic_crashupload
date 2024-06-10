@@ -1677,6 +1677,17 @@ processDumps()
                 saveDump
                 return
             fi
+
+	    #check for PrivacyModes Control
+            if [ "$DEVICE_TYPE" = "mediaclient" ]; then
+                privacyMode=`rbuscli getvalues Device.X_RDKCENTRAL-COM_UserSettings.PrivacyModeChanged | grep "Value" | cut -d":" -f 2 | cut -d" " -f 2`
+                if [ "$privacyMode" = "DO_NOT_SHARE" ]; then
+                    logMessage "Privacy Mode is $privacyMode. Stop Uploading the data to the cloud"
+		    #removing the .tgz files from dumps folder
+                    removePendingDumps
+                    return
+                fi
+            fi
             # upload to S3 amazon first
             logMessage "[$0]: $count: $DUMP_NAME S3 Upload "
             uploadToS3 "`echo $S3_FILENAME`" 
