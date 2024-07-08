@@ -638,84 +638,86 @@ markAsCrashLoopedAndUpload()
     coreUpload $new_tgz_name $PORTAL_URL $CRASH_PORTAL_PATH
 }
 
+
+
 ############ Blacklist functions begin
 # Downloads blacklist from S3, and saves the file to /opt/blacklist.txt.
 # Blacklist will only be downloaded if there is no /opt/blacklist.txt, or it's modification date is older then 1 day.
-downloadBlacklist()
-{
-
-    if [ "$DEVICE_TYPE" != "broadband" ]; then
-        s3bucketurl=$(tr181 -g Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.CrashUpload.S3BucketUrl 2>&1)
-        if [ -z "$s3bucketurl" ]; then
-            s3bucketurl="s3.amazonaws.com"
-        fi
-    fi
-
-    if [[ ! -f $BLACKLIST_PATH ]] || [[ $(expr $(date +%s) - $(stat -c %Y $BLACKLIST_PATH)) -ge 86400 ]]; then
-        logMessage "Downloading blacklisted signature list from http://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt."
-        if [ "$DEVICE_TYPE" = "broadband" ]; then
-            if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-                curl --cert-status --connect-timeout 10 --max-time 30 https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH
-            else
-                curl --connect-timeout 10 --max-time 30 https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH
-            fi
-            TLSRet=$?
-            FQDN=`echo "$s3bucketurl"|awk -F/ '{print $3}'`
-            logMessage "Curl return code : $TLSRet"
-        else
-            if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-                curl --cert-status --connect-timeout 10 --max-time 30 -w '%{http_code} %{remote_ip} %{remote_port}' https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH > $HTTP_CODE
-            else
-                curl --connect-timeout 10 --max-time 30 -w '%{http_code} %{remote_ip} %{remote_port}' https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH > $HTTP_CODE
-            fi
-            TLSRet=$?
-            FQDN=`echo "$s3bucketurl"|awk -F/ '{print $3}'`
-            http_code=$(awk '{print $1}' $HTTP_CODE)
-            server_ip=$(awk '{print $2}' $HTTP_CODE)
-            port_num=$(awk '{print $3}' $HTTP_CODE)
-            logMessage "Curl Connected to $FQDN ($server_ip) port $port_num"
-            logMessage "Curl return code : $TLSRet, http code: $http_code"
-        fi
-
-        case $TLSRet in
-         35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
-            tlsLog "CERTERR, S3DnldBlacklist, $TLSRet, $FQDN"
-            t2ValNotify "certerr_split" "S3DnldBlacklist, $TLSRet, $FQDN"
-            ;;
-        esac
-    fi
-}
-
-isBuildBlacklisted()
-{
-    if [ "$DEVICE_TYPE" = "broadband" ];then
-        BLACKLIST_PATH="/nvram/blacklist.txt"
-    else
-        BLACKLIST_PATH="/opt/blacklist.txt"
-    fi
-    downloadBlacklist
-    if [ ! -f $BLACKLIST_PATH ]; then
-        return 255
-    fi
-    local blacklist=$(cat $BLACKLIST_PATH)
-
-    # get version
-    local version=$(grep 'imagename:' /version.txt|sed -e 's?imagename:??g')
-
-    if [ -z "$version" ]; then
-        return 255
-    fi
-
-    local build_name
-    for build_name in $blacklist; do
-        if [ "$build_name" = "$version" ]; then
-            return 0
-        fi
-    done
-
-    return 255
-}
-############ Blacklist functions end
+#downloadBlacklist()
+#{
+#
+#    if [ "$DEVICE_TYPE" != "broadband" ]; then
+#        s3bucketurl=$(tr181 -g Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.CrashUpload.S3BucketUrl 2>&1)
+#        if [ -z "$s3bucketurl" ]; then
+#            s3bucketurl="s3.amazonaws.com"
+#        fi
+#    fi
+#
+#    if [[ ! -f $BLACKLIST_PATH ]] || [[ $(expr $(date +%s) - $(stat -c %Y $BLACKLIST_PATH)) -ge 86400 ]]; then
+#        logMessage "Downloading blacklisted signature list from http://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt."
+#        if [ "$DEVICE_TYPE" = "broadband" ]; then
+#            if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
+#                curl --cert-status --connect-timeout 10 --max-time 30 https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH
+#            else
+#                curl --connect-timeout 10 --max-time 30 https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH
+#            fi
+#            TLSRet=$?
+#            FQDN=`echo "$s3bucketurl"|awk -F/ '{print $3}'`
+#            logMessage "Curl return code : $TLSRet"
+#        else
+#            if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
+#                curl --cert-status --connect-timeout 10 --max-time 30 -w '%{http_code} %{remote_ip} %{remote_port}' https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH > $HTTP_CODE
+#            else
+#                curl --connect-timeout 10 --max-time 30 -w '%{http_code} %{remote_ip} %{remote_port}' https://${s3bucketurl}/ccp-stbcrashes/BLACKLISTS/blacklist.txt -o $BLACKLIST_PATH > $HTTP_CODE
+#            fi
+#            TLSRet=$?
+#            FQDN=`echo "$s3bucketurl"|awk -F/ '{print $3}'`
+#            http_code=$(awk '{print $1}' $HTTP_CODE)
+#            server_ip=$(awk '{print $2}' $HTTP_CODE)
+#            port_num=$(awk '{print $3}' $HTTP_CODE)
+#            logMessage "Curl Connected to $FQDN ($server_ip) port $port_num"
+#            logMessage "Curl return code : $TLSRet, http code: $http_code"
+#        fi
+#
+#        case $TLSRet in
+#         35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
+#            tlsLog "CERTERR, S3DnldBlacklist, $TLSRet, $FQDN"
+#            t2ValNotify "certerr_split" "S3DnldBlacklist, $TLSRet, $FQDN"
+#            ;;
+#        esac
+#    fi
+#}
+#
+#isBuildBlacklisted()
+#{
+#    if [ "$DEVICE_TYPE" = "broadband" ];then
+#        BLACKLIST_PATH="/nvram/blacklist.txt"
+#    else
+#        BLACKLIST_PATH="/opt/blacklist.txt"
+#    fi
+#    downloadBlacklist
+#    if [ ! -f $BLACKLIST_PATH ]; then
+#        return 255
+#    fi
+#    local blacklist=$(cat $BLACKLIST_PATH)
+#
+#    # get version
+#    local version=$(grep 'imagename:' /version.txt|sed -e 's?imagename:??g')
+#
+#    if [ -z "$version" ]; then
+#        return 255
+#    fi
+#
+#    local build_name
+#    for build_name in $blacklist; do
+#        if [ "$build_name" = "$version" ]; then
+#            return 0
+#        fi
+#    done
+#
+#    return 255
+#}
+############# Blacklist functions end
 
 # Note: This is not protected by the lock below.
 TIMESTAMP_FILENAME="/tmp/.${DUMP_NAME}_upload_timestamps"
@@ -805,11 +807,11 @@ fi
 # Upon exit, remove locking
 trap finalize EXIT
 
-if isBuildBlacklisted; then
-    logMessage "Skipping upload. The build is blacklisted."
-    removePendingDumps
-    exit
-fi
+#if isBuildBlacklisted; then
+#    logMessage "Skipping upload. The build is blacklisted."
+#    removePendingDumps
+#    exit
+#fi
 
 #skip upload if opt out is set to true
 getOptOutStatus
