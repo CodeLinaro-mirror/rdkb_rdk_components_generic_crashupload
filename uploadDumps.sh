@@ -1682,7 +1682,7 @@ processDumps()
 
 	    #check for PrivacyModes Control
             if [ "$DEVICE_TYPE" = "mediaclient" ]; then
-                privacyMode=`rbuscli getvalues Device.X_RDKCENTRAL-COM_UserSettings.PrivacyModeChanged | grep "Value" | cut -d":" -f 2 | cut -d" " -f 2`
+                privacyMode=$(getPrivacyControlMode logMessage)
                 if [ "$privacyMode" = "DO_NOT_SHARE" ]; then
                     logMessage "Privacy Mode is $privacyMode. Stop Uploading the data to the cloud"
 		    #removing the .tgz files from dumps folder
