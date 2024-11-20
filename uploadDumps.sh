@@ -98,6 +98,10 @@ if [ -f $RDK_PATH/utils.sh ];then
      . $RDK_PATH/utils.sh
 fi
 
+if [ -f /lib/rdk/mtlsUtils.sh ];then
+     . /lib/rdk/mtlsUtils.sh
+fi
+
 if [ -f /lib/rdk/uploadDumpsUtilsDevice.sh ];then
      . /lib/rdk/uploadDumpsUtilsDevice.sh
 fi
@@ -1141,7 +1145,7 @@ uploadToS3()
             else
                 CURL_ARGS="-v -fgL $TLS -T \"$updatedfile\" -w \"%{http_code} ${CURL_LOG_OPTION}\" $S3_URL"
                 if [ -f $EnableOCSPStapling ] || [ -f $EnableOCSP ]; then
-                    CURL_ARGS=$CURL_ARGS --cert-status
+                    CURL_ARGS="$CURL_ARGS --cert-status"
                 fi
             fi
 	    fqdn=`echo "$S3_URL" | awk -F/ '{print $3}'`
