@@ -903,6 +903,11 @@ codebigUpload()
 
 saveDump()
 {
+    if [ -z "$1"  ]; then
+        logMessage "Saving dump with original name to retain container info"
+        mv $MINIDUMPS_PATH/$S3_FILENAME $MINIDUMPS_PATH/$1
+    fi
+
     count=`ls $MINIDUMPS_PATH | grep ".dmp.tgz" | wc -l`
     while [ $count -gt 5 ]; do
          olddumps=`ls -t $MINIDUMPS_PATH | tail -1`
@@ -1382,6 +1387,66 @@ get_crashed_log_file()
     done
 }
 
+processCrashTelemtryInfo()
+{
+    logMessage "Processing the crash telemetry info"
+    local file="$1"
+    file=${file##"./"}
+    local isTgz=0
+    local isContainer=0
+    local containerDelimiter="<#=#>"
+    local backwarDelimiter="-"
+
+    local ext=${file##*.}
+    if [[ "$ext" = 'tgz' ]]; then
+        logMessage "The File is already a tarball, this might be a retry or crash during shutdown"
+        isTgz=1
+        local file_temp=${file#*_mod*_}
+        logMessage "Orginal Filename : $file"
+        logMessage "Removing the meta information New Filename : $file_temp"
+        logMessage "This could be a retry or crash from previous boot the appname can be truncated"
+        t2CountNotify "SYS_INFO_TGZDUMP" "1"
+        file=$file_temp
+    fi
+
+    if [ "${file#*$containerDelimiter}" != "$file" ]; then
+        isContainer=1
+        logMessage "From the file name crashed process is a container"
+        firstBreak=${file%$containerDelimiter*}
+        containerTime=${file##*$containerDelimiter}
+        if [ "${firstBreak#*$containerDelimiter}" != "$firstBreak" ]; then
+            #This is having appstatus info
+            containerName=${firstBreak%$containerDelimiter*}
+            containerStatus=${firstBreak#*$containerDelimiter}
+        else
+            #This is not having appstatus info mark it unknown
+            containerName=$firstBreak
+            containerStatus="unknown"
+        fi
+        file=$containerName$backwarDelimiter$containerTime
+
+        local Appname=${containerName#*_}
+        local ProcessName=${containerName%%_*}
+
+        t2ValNotify "crashedContainerName_split" $containerName
+        t2ValNotify "crashedContainerStatus_split" $containerStatus
+        t2ValNotify "crashedContainerAppname_split" $Appname
+        t2ValNotify "crashedContainerProcessName_split" $ProcessName
+        t2CountNotify "SYS_INFO_CrashedContainer" "1"
+        #as of now this is being logged in get_crashed_log_file but adding here as that is inconsistent
+        logMessage "Container crash info Basic: $Appname, $ProcessName"
+        logMessage "Container crash info Advance: $containerName, $containerStatus"
+        logMessage "NEW Appname, Process_Crashed, Status = $Appname, $ProcessName, $containerStatus"
+        logMessage "NEW Processname, App Name, AppState = $ProcessName, $Appname, $containerStatus"
+        logMessage "ContainerName, ContainerStatus = $containerName, $containerStatus"
+        t2ValNotify "NewProcessCrash_split" "$containerName, $containerStatus"
+        
+    fi
+    # This is a temporary call; we need to get marker confirmation from the Triage Team.
+    # We can clean this code later. Leaving it as is for now for backward compatibility.
+    get_crashed_log_file $file
+}
+
 add_crashed_log_file()
 {
     files="$@"
@@ -1447,7 +1512,9 @@ processDumps()
 
     find -name "$DUMPS_EXTN" -type f | while read f;
     do
-        local f1=$(echo "$f" | sed -e 's/[^/a-zA-Z0-9 ._-]//g')
+        #local f1=$(echo "$f" | sed -e 's/[^/a-zA-Z0-9 ._-]//g')
+        #allow <#=#> to be there as part of container appstate changes
+        local f1=$(echo "$f" | sed -e 's/<#=#>/PLACEHOLDER/g' -e 's/[^/a-zA-Z0-9 ._-]//g' -e 's/PLACEHOLDER/<#=#>/g')
         if [ -z "$f1" ]; then
             rm -f "$f"
             continue
@@ -1456,7 +1523,7 @@ processDumps()
             f="$f1"
         fi
         if [ "$DUMP_FLAG" == "0" ]; then
-            get_crashed_log_file "$f"
+            processCrashTelemtryInfo "$f"
         fi
         if [ -f "$f" ]; then
             # Checking whether is it a tarball so we should continue without further processing
@@ -1499,7 +1566,10 @@ processDumps()
                 fi
                 tgzFile=$dumpName".tgz"
             fi
-
+            
+            #remove <#=#> characters from the dumpname to avoid processing issues.
+            dumpName=$(echo "$dumpName" | sed -e 's/<#=#>/_/g')
+            
             mv $f $dumpName
             cp "/"$VERSION_FILE .
             TMP_DIR_NAME=$dumpName
@@ -1590,7 +1660,7 @@ processDumps()
             fi
             logMessage "Size of the compressed file: `ls -l $tgzFile`"
 	    
-	    if [ ! -z $TMP_DIR_NAME && -d "/tmp/$TMP_DIR_NAME" ]; then
+	    if [ ! -z "$TMP_DIR_NAME" && -d "/tmp/$TMP_DIR_NAME" ]; then
 	       rm -rf /tmp/$TMP_DIR_NAME
 	       logMessage "Temporary Directory Deleted:/tmp/$TMP_DIR_NAME"
             fi
@@ -1691,6 +1761,15 @@ processDumps()
                 fi
             fi
             # upload to S3 amazon first
+            ORGINAL_FILENAME="$(echo $S3_FILENAME)"
+            S3_FILENAME=$(echo "$S3_FILENAME" | sed -e 's/<#=#>/_/g')
+            
+            if [ "$ORGINAL_FILENAME" = "$S3_FILENAME" ];then
+                ORGINAL_FILENAME=""
+            else
+                mv $ORGINAL_FILENAME $S3_FILENAME
+            fi
+            
             logMessage "[$0]: $count: $DUMP_NAME S3 Upload "
             uploadToS3 "`echo $S3_FILENAME`" 
             status=$?
@@ -1719,7 +1798,7 @@ processDumps()
                   logMessage "[$0]: S3 Amazon Upload of $DUMP_NAME Failed..!"
                   if [  "$DUMP_NAME" == "minidump" ]; then
                       logMessage "Check and save the dump $S3_FILENAME"
-                      saveDump
+                      saveDump "$ORGINAL_FILENAME"
                   else
                       logMessage "Removing file $S3_FILENAME"
                       rm -f $S3_FILENAME
@@ -1728,6 +1807,7 @@ processDumps()
             else
                   echo "[$0]: Execution Status: $status, S3 Amazon Upload of $DUMP_NAME Success"
             fi
+            ORGINAL_FILENAME=""
             logMessage "Removing file $S3_FILENAME"
             rm -f $S3_FILENAME
             logUploadTimestamp
