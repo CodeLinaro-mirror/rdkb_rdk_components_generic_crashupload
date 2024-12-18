@@ -1206,10 +1206,8 @@ if [ "$DEVICE_TYPE" = "broadband" ];then
     if [ ! "$modNum" ];then
         modNum=`dmcli eRT getv Device.DeviceInfo.ModelName | grep value | cut -d ":" -f 3 | tr -d ' ' `
     fi
-elif [ ! -z "$MFR_MODEL" ]; then
-    modNum="$MFR_MODEL"
 else
-    modNum="$(grep -i 'imagename:' ${VERSION_FILE_PATH} | head -n1 | cut -d ':' -f2 | cut -d '_' -f1)"
+    modNum=`sh $RDK_PATH/getDeviceDetails.sh read model_number`
 fi
 # Ensure modNum is not empty
 checkParameter modNum
